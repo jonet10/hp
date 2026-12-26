@@ -1,6 +1,9 @@
 import { getTvStream } from '@/app/_lib/data/articles'
 import { createServerClient } from '@/app/_lib/supabase/server'
+import { getFootballFixtures, getTmdbTrending } from '@/app/_lib/tv/external'
 import { HlsPlayer } from '@/app/components/hls-player'
+import { TvFootball } from '@/app/components/tv-football'
+import { TvTrending } from '@/app/components/tv-trending'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +21,12 @@ function formatDuration(seconds?: number | null) {
 
 export default async function TVPage() {
   const supabase = createServerClient()
-  const stream = await getTvStream()
+  // Sources externes (mises en cache) chargées en parallèle du flux TV
+  const [stream, football, trending] = await Promise.all([
+    getTvStream(),
+    getFootballFixtures(),
+    getTmdbTrending(),
+  ])
 
   let videos: any[] = []
   if (supabase) {
@@ -131,6 +139,14 @@ export default async function TVPage() {
               </div>
             )}
           </section>
+
+          {/* Football : prochains matchs et derniers résultats (TheSportsDB) */}
+          <div className="mt-10">
+            <TvFootball upcoming={football.upcoming} results={football.results} />
+          </div>
+
+          {/* Films & Séries : tendances (TMDB, si TMDB_API_KEY est configurée) */}
+          <TvTrending items={trending.items} />
         </div>
       </div>
     </div>

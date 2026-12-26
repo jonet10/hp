@@ -1,4 +1,5 @@
 import { createAdminServerClient, hasAnyRole } from '@/app/_lib/supabase/admin'
+import { isSportsDbUsingTestKey, isTmdbConfigured } from '@/app/_lib/tv/external'
 import { TvManager } from './tv-manager'
 
 export const dynamic = 'force-dynamic'
@@ -37,6 +38,25 @@ export default async function AdminTvPage() {
         supabaseReady={Boolean(supabase)}
         loadError={loadError}
       />
+
+      <div className="bg-white border border-neutral-200 rounded-xl shadow-sm p-6">
+        <h3 className="text-lg font-bold text-neutral-900 mb-3">Sources externes de la page /tv</h3>
+        <ul className="space-y-2 text-sm text-neutral-600">
+          <li>
+            <strong className="text-neutral-800">Football (TheSportsDB)</strong> :{' '}
+            {isSportsDbUsingTestKey()
+              ? 'actif avec la clé de test publique. Définissez SPORTSDB_API_KEY pour une clé dédiée.'
+              : 'actif avec votre clé SPORTSDB_API_KEY.'}{' '}
+            Prochains matchs et derniers résultats affichés sur /tv.
+          </li>
+          <li>
+            <strong className="text-neutral-800">Films &amp; Séries (TMDB)</strong> :{' '}
+            {isTmdbConfigured()
+              ? 'configuré — la section « tendances » est affichée sur /tv.'
+              : "non configuré — ajoutez TMDB_API_KEY (clé gratuite sur themoviedb.org) dans portal/.env.local puis en secret Worker pour afficher la section « tendances »."}
+          </li>
+        </ul>
+      </div>
 
       <div className="bg-white border border-neutral-200 rounded-xl shadow-sm p-6">
         <h3 className="text-lg font-bold text-neutral-900 mb-2">Note importante</h3>

@@ -190,15 +190,34 @@ interroge le projet communautaire [iptv-org](https://github.com/iptv-org/iptv) �
 préremplit le formulaire de création (pays : Haïti, France, États-Unis, Canada, République dominicaine).
 Chaque flux doit être testé puis confirmé comme autorisé avant création (règle absolue n°7).
 
+### Intégrations affichées sur `/tv` (métadonnées uniquement)
+
+- **Football — TheSportsDB** (`portal/app/_lib/tv/external.ts`) : prochains matchs et derniers résultats
+  (Ligue 1, Premier League, La Liga, Serie A, Bundesliga), heures affichées en heure d'Haïti (UTC-5).
+  La clé de test publique `123` est utilisée par défaut ; définir `SPORTSDB_API_KEY` pour une clé dédiée.
+  Cache serveur : 15 minutes (2 minutes en cas d'échec/quota).
+- **Films & Séries — TMDB** : tendances de la semaine (`trending/all/week`, `fr-FR`), affiches, note et lien
+  vers la fiche TMDB officielle. Nécessite une clé gratuite : créer un compte sur
+  [themoviedb.org](https://www.themoviedb.org/settings/api) puis renseigner `TMDB_API_KEY` (clé API v3 **ou**
+  jeton lecture v4). Sans clé, la section est simplement masquée (aucune erreur visible) et `/admin/tv`
+  indique « non configuré ». Cache serveur : 1 heure.
+
+Variables à ajouter dans `portal/.env.local`, puis en production Cloudflare Workers :
+
+```bash
+wrangler secret put SPORTSDB_API_KEY   # facultatif (123 par défaut)
+wrangler secret put TMDB_API_KEY       # obligatoire pour la section Films & Séries
+```
+
 Autres API gratuites utiles (métadonnées uniquement, **aucune ne fournit de flux vidéo en direct légaux**) :
 
 | Besoin | API | Gratuit | Clé | Remarque |
 |--------|-----|---------|-----|----------|
-| Chaînes TV en direct | iptv-org (`/api/tv/catalog`) | Oui | Non | Flux communautaires, disponibilité variable, droits à vérifier |
-| Foot : scores, calendrier, équipes | [TheSportsDB](https://www.thesportsdb.com/api.php) | Oui (offre gratuite) | Clé gratuite | Pas de vidéo |
+| Chaînes TV en direct | iptv-org (`/api/tv/catalog`) | Oui | Non | **Intégré** — flux communautaires, disponibilité variable, droits à vérifier |
+| Foot : scores, calendrier, équipes | [TheSportsDB](https://www.thesportsdb.com/api.php) | Oui | Clé de test `123` ou clé dédiée | **Intégré** sur `/tv` — pas de vidéo |
+| Films / séries : fiches, affiches, tendances | [TMDB](https://developer.themoviedb.org/) | Oui | Clé gratuite | **Intégré** sur `/tv` si `TMDB_API_KEY` — métadonnées + disponibilités légales (JustWatch) |
 | Foot : compétitions, classements | [Football-Data.org](https://www.football-data.org/) | Oui (10 req/min) | Token gratuit | Pas de vidéo |
 | Foot : statistiques détaillées | [API-Football](https://www.api-football.com/) | Oui (100 req/jour) | Clé gratuite | Pas de vidéo |
-| Films / séries : fiches, affiches, tendances | [TMDB](https://developer.themoviedb.org/) | Oui | Clé gratuite | Métadonnées + disponibilités légales (JustWatch) |
 | Films / séries : fiches simples | [OMDb](https://www.omdbapi.com/) | Oui (1 000 req/jour) | Clé gratuite | Métadonnées |
 | Où regarder légalement | [Watchmode](https://api.watchmode.com/) | Oui (offre limitée) | Clé gratuite | Disponibilités par pays |
 | Films libres de droits | [Internet Archive](https://archive.org/advancedsearch.php) | Oui | Non | Films du domaine public (lecture directe) |
