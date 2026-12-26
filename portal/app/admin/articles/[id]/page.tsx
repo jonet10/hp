@@ -1,6 +1,7 @@
 import Link from 'next/link'
-import { notFound, redirect } from 'next/navigation'
+import { notFound } from 'next/navigation'
 import { createAdminServerClient, hasAnyRole } from '@/app/_lib/supabase/admin'
+import { ArticleStatusActions } from './status-actions'
 
 const STATUS_LABELS: Record<string, string> = {
   draft: 'Brouillon',
@@ -46,71 +47,18 @@ export default async function AdminArticleDetailPage({ params }: { params: { id:
   const frTranslation = (article.article_translations ?? []).find((t: any) => t.language_code === 'fr')
   const htTranslation = (article.article_translations ?? []).find((t: any) => t.language_code === 'ht')
 
-  async function changeStatus(newStatus: string) {
-    if (!supabase) return
-    const { error: updErr } = await supabase
-      .from('articles')
-      .update({ status: newStatus, updated_at: new Date().toISOString() })
-      .eq('id', params.id)
-    if (updErr) {
-      alert(`Erreur : ${updErr.message}`)
-      return
-    }
-    // Log d'audit
-    await supabase.from('audit_logs').insert({
-      action: `article.${newStatus}`,
-      entity_type: 'article',
-      entity_id: params.id,
-      new_values: { status: newStatus },
-    })
-    window.location.reload()
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <Link href="/admin/articles" className="text-sm text-neutral-600 hover:text-primary-600">
           ← Retour aux articles
         </Link>
-        <div className="flex gap-2">
-          <button
-            onClick={() => changeStatus('draft')}
-            disabled={!canPublish}
-            className="px-3 py-1.5 text-xs border border-neutral-300 rounded text-neutral-600 hover:bg-neutral-50 disabled:opacity-50"
-          >
-            Brouillon
-          </button>
-          <button
-            onClick={() => changeStatus('submitted')}
-            disabled={!canPublish}
-            className="px-3 py-1.5 text-xs border border-neutral-300 rounded text-neutral-600 hover:bg-neutral-50 disabled:opacity-50"
-          >
-            Soumettre
-          </button>
-          {canPublish && (
-            <>
-              <button
-                onClick={() => changeStatus('approved')}
-                className="px-3 py-1.5 text-xs border border-emerald-200 rounded text-emerald-700 hover:bg-emerald-50"
-              >
-                Approuver
-              </button>
-              <button
-                onClick={() => changeStatus('published')}
-                className="px-3 py-1.5 text-xs border border-primary-600 bg-primary-600 text-white rounded hover:bg-primary-700"
-              >
-                Publier
-              </button>
-              <button
-                onClick={() => changeStatus('archived')}
-                disabled={!isAdminOrSuper}
-                className="px-3 py-1.5 text-xs border border-neutral-300 rounded text-neutral-600 hover:bg-neutral-50 disabled:opacity-50"
-              >
-                Archiver
-              </button>
-            </>
-          )}
-        </div>
+        <ArticleStatusActions
+          articleId={article.id}
+          currentStatus={article.status}
+          canPublish={canPublish}
+          isAdminOrSuper={isAdminOrSuper}
+        />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
