@@ -1,0 +1,200 @@
+# HAÏTI PREMIÈRE
+
+**L'information au cœur d'Haïti.**
+
+Plateforme médiatique professionnelle :
+
+1. **Site web public** — Next.js 14 (App Router), TypeScript, Tailwind CSS
+2. **Back-office CMS** — intégré au portail Next.js sur `/admin`
+3. **Application mobile** — Flutter (Android, iOS)
+4. **Backend** — Supabase (PostgreSQL, Auth, RLS) + Edge Functions
+5. **Stockage des médias** — Cloudflare R2 (images, vidéos, podcasts, documents)
+6. **Hébergement web** — Cloudflare Workers via `@opennextjs/cloudflare`
+
+## Identité
+
+- Nom commercial : HAÏTI PREMIÈRE
+- Signature : « L'information au cœur d'Haïti. »
+- Langues : Français, Créole haïtien
+- Couleurs : Bleu profond `#0B2E9E`, Rouge `#E1120C`, Blanc
+- Logos : `portal/public/logo-full.png`, `logo-icon.png`, `logo-banner.png`
+
+## Structure du dépôt
+
+```
+/.env.example                      -> Modèle de variables d'environnement (Supabase, R2…)
+/.dev.vars.example                 -> Modèle pour `wrangler` / aperçu Cloudflare local
+/backend/supabase/migrations       -> Migrations SQL versionnées (001 → 004)
+/backend/supabase/edge_functions   -> Edge Functions Supabase (publish-article, notify-subscribers, moderate-comment)
+/backend/supabase/seed             -> Données de démonstration (clairement identifiées)
+/docs                              -> Documentation
+/portal                            -> Site public + back-office /admin (Next.js)
+/portal/app/_lib/storage/r2.ts     -> Client Cloudflare R2 (côté serveur)
+/portal/app/api/storage/upload-url -> API d'URL d'envoi signée (PUT direct vers R2)
+/portal/app/admin/_components/r2-upload.tsx -> Composant d'envoi de média (admin)
+/mobile_app/haiti_premiere_app     -> Application Flutter
+/Images                            -> Logos sources
+```
+
+## Démarrage rapide
+
+### Prérequis
+
+- Un projet [Supabase](https://supabase.com) (PostgreSQL, Auth, RLS)
+- [Node.js](https://nodejs.org) 20+ pour le portail Next.js
+- [Flutter SDK](https://flutter.dev) pour l'application mobile
+- Un compte [Cloudflare](https://dash.cloudflare.com) avec R2 activé pour le stockage des médias
+- `wrangler` (inclus dans les devDependencies du portail)
+
+### 1. Base de données Supabase
+
+Dans **Supabase → SQL Editor**, exécuter dans l'ordre (chaque fichier est idempotent) :
+
+1. `backend/supabase/migrations/001_initial_schema.sql` (schéma complet, 33 tables, RLS, + 002/003/004)
+2. `backend/supabase/migrations/002_grants_and_fk.sql` — si 001 n'a pas déjà été ré-appliqué
+3. `backend/supabase/migrations/003_fix_rls_recursion.sql` — corrige la récursion RLS sur `user_roles`
+4. `backend/supabase/migrations/004_editorial_write_policies.sql` — politiques d'écriture éditoriales du CMS
+5. Pour le développement uniquement : `backend/supabase/seed/001_demo_data.sql` (rôles, catégories, démo)
+
+Créer le compte administrateur :
+
+- **Supabase → Authentication → Users → Add user** : `admin@hp.ht`, mot de passe fort, **Auto Confirm** activé
+- Puis, dans **SQL Editor** :
+
+```sql
+INSERT INTO public.user_roles (user_id, role_id, assigned_by)
+SELECT u.id, r.id, u.id
+FROM auth.users u
+JOIN public.roles r ON r.name = 'SUPER_ADMIN'
+WHERE u.email = 'admin@hp.ht'
+ON CONFLICT (user_id, role_id) DO NOTHING;
+```
+
+### 2. Variables d'environnement
+
+```bash
+cp .env.example portal/.env.local
+```
+
+Renseigner dans `portal/.env.local` :
+
+| Variable | Rôle |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | URL du projet Supabase |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Clé anon (publique) |
+| `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` en dev |
+| `R2_ACCOUNT_ID` | Identifiant du compte Cloudflare |
+| `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | Clé API R2 (jeton S3) — **serveur uniquement** |
+| `R2_BUCKET_NAME` | Nom du bucket (ex. `haiti-premiere-media`) |
+| `R2_PUBLIC_URL` | URL publique du bucket (`https://pub-xxxx.r2.dev` ou domaine personnalisé) |
+
+> Ne jamais committer `.env.local` ni aucune clé `service_role` / `R2_SECRET_ACCESS_KEY`.
+
+### 3. Portail web + admin (Next.js)
+
+```bash
+cd portal
+npm install
+npm run dev
+```
+
+- Site public : http://localhost:3000
+- Back-office : http://localhost:3000/admin (connexion `/admin/login`)
+
+### 4. Application mobile (Flutter)
+
+```bash
+cd mobile_app/haiti_premiere_app
+flutter pub get
+flutter run \
+  --dart-define=SUPABASE_URL=https://votre-projet.supabase.co \
+  --dart-define=SUPABASE_KEY=votre_cle_publishable
+```
+
+## Stockage des médias : Cloudflare R2
+
+Les médias des publications ne sont pas stockés dans Supabase Storage mais dans **Cloudflare R2** :
+
+- `POST /api/storage/upload-url` vérifie la session Supabase puis le rôle éditorial
+  (`SUPER_ADMIN`, `ADMIN`, `REDACTEUR_EN_CHEF`, `EDITEUR`, `JOURNALISTE`), valide le type
+  (images, vidéos, audio, PDF) et la taille (2 Go max), puis renvoie une **URL PUT signée** valable 10 minutes.
+- Le navigateur envoie ensuite le fichier **directement à R2** (aucun passage par le serveur Next.js).
+- L'URL publique (`R2_PUBLIC_URL/...`) est enregistrée dans `articles.featured_image_url`
+  et `article_media` lors de la création de l'article.
+
+Mise en place du bucket :
+
+```bash
+wrangler r2 bucket create haiti-premiere-media
+# Activer l'accès public (r2.dev) : Cloudflare Dashboard → R2 → bucket → Settings → Public access
+# Créer un jeton API R2 (Object Read & Write) : R2 → Manage R2 API Tokens
+```
+
+**CORS du bucket** (Cloudflare Dashboard → R2 → bucket → Settings → CORS Policy) :
+
+```json
+[
+  {
+    "AllowedOrigins": ["http://localhost:3000", "https://haiti-premiere.<votre-sous-domaine>.workers.dev"],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["Content-Type"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+## Déploiement Cloudflare (Workers)
+
+Le portail est déployé sur Cloudflare Workers avec `@opennextjs/cloudflare`.
+
+```bash
+cd portal
+npm run cf:build     # build Next.js + bundle Worker dans .open-next/
+npm run cf:preview   # aperçu local du Worker (http://localhost:8787)
+npm run cf:deploy    # déploie sur Cloudflare Workers
+```
+
+Avant le premier déploiement :
+
+1. `wrangler login` (ou `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` dans l'environnement)
+2. Renseigner les variables du Worker :
+   - **Build-time** (inlinées dans le bundle) : `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SITE_NAME`, `NEXT_PUBLIC_DEFAULT_LOCALE`, `NEXT_PUBLIC_SUPPORTED_LOCALES`
+   - **Secrets runtime** :
+     ```bash
+     wrangler secret put R2_ACCOUNT_ID
+     wrangler secret put R2_ACCESS_KEY_ID
+     wrangler secret put R2_SECRET_ACCESS_KEY
+     wrangler secret put R2_BUCKET_NAME
+     wrangler secret put R2_PUBLIC_URL
+     ```
+3. Dans `wrangler.jsonc`, le Worker s'appelle `haiti-premiere` ; adapter `name` / la route personnalisée si besoin.
+
+> `NEXT_PUBLIC_*` doit être présent **au moment du build** (`.env.local`, variables d'environnement du shell
+> ou variables de build Cloudflare Workers Builds connecté au dépôt GitHub `jonet10/hp`).
+
+## Documentation
+
+| Document | Contenu |
+|----------|---------|
+| `docs/ARCHITECTURE.md` | Architecture générale et choix techniques |
+| `docs/DATABASE.md` | Schéma et documentation de la base de données |
+| `docs/SECURITY.md` | Règles de sécurité, RLS, clés secrètes |
+| `docs/EDITORIAL_WORKFLOW.md` | Workflow éditorial et rôles |
+| `docs/DEPLOYMENT.md` | Guide de déploiement (Cloudflare, R2) |
+| `docs/MOBILE_APP.md` | Guide de l'application mobile Flutter |
+| `docs/WEB_TV.md` | Web TV et streaming HLS |
+| `docs/ADMIN_GUIDE.md` | Guide du back-office CMS |
+| `docs/API.md` | Documentation de l'API Supabase |
+| `docs/TESTING.md` | Guide de tests |
+| `docs/ROADMAP.md` | Feuille de route |
+
+## Règles absolues
+
+1. Pas de maquette : code fonctionnel uniquement.
+2. Pas de bouton inactif.
+3. Pas de donnée fictive présentée comme réelle.
+4. Pas de clé secrète exposée côté client.
+5. Sécurité jamais désactivée (RLS active sur toutes les tables exposées).
+6. Pas de publication sans validation éditoriale (`draft → submitted → in_review → approved → scheduled → published`).
+7. Pas de flux vidéo externe sans autorisation.
+8. Données de démonstration clairement identifiées.

@@ -1,0 +1,13 @@
+# Fichier à copier vers portal/.dev.vars pour `npm run cf:preview` (Wrangler local).
+# Ne jamais committer .dev.vars.
+NEXT_PUBLIC_SUPABASE_URL=https://votre-projet.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=votre_cle_anon_publique
+NEXT_PUBLIC_APP_URL=http://localhost:8787
+NEXT_PUBLIC_SITE_NAME=Haïti Première
+NEXT_PUBLIC_DEFAULT_LOCALE=fr
+NEXT_PUBLIC_SUPPORTED_LOCALES=fr,ht
+R2_ACCOUNT_ID=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+R2_BUCKET_NAME=haiti-premiere-media
+R2_PUBLIC_URL=
