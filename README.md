@@ -24,7 +24,7 @@ Plateforme médiatique professionnelle :
 ```
 /.env.example                      -> Modèle de variables d'environnement (Supabase, R2…)
 /.dev.vars.example                 -> Modèle pour `wrangler` / aperçu Cloudflare local
-/backend/supabase/migrations       -> Migrations SQL versionnées (001 → 004)
+/backend/supabase/migrations       -> Migrations SQL versionnées (001 → 005)
 /backend/supabase/edge_functions   -> Edge Functions Supabase (publish-article, notify-subscribers, moderate-comment)
 /backend/supabase/seed             -> Données de démonstration (clairement identifiées)
 /docs                              -> Documentation
@@ -50,11 +50,12 @@ Plateforme médiatique professionnelle :
 
 Dans **Supabase → SQL Editor**, exécuter dans l'ordre (chaque fichier est idempotent) :
 
-1. `backend/supabase/migrations/001_initial_schema.sql` (schéma complet, 33 tables, RLS, + 002/003/004)
+1. `backend/supabase/migrations/001_initial_schema.sql` (schéma complet, 33 tables, RLS, + 002/003/004/005)
 2. `backend/supabase/migrations/002_grants_and_fk.sql` — si 001 n'a pas déjà été ré-appliqué
 3. `backend/supabase/migrations/003_fix_rls_recursion.sql` — corrige la récursion RLS sur `user_roles`
 4. `backend/supabase/migrations/004_editorial_write_policies.sql` — politiques d'écriture éditoriales du CMS
-5. Pour le développement uniquement : `backend/supabase/seed/001_demo_data.sql` (rôles, catégories, démo)
+5. `backend/supabase/migrations/005_tv_editorial_write_policies.sql` — politiques d'écriture pour la Web TV (`tv_streams`, `tv_programs`)
+6. Pour le développement uniquement : `backend/supabase/seed/001_demo_data.sql` (rôles, catégories, démo)
 
 Créer le compte administrateur :
 
@@ -133,15 +134,22 @@ wrangler r2 bucket create haiti-premiere-media
 **CORS du bucket** (Cloudflare Dashboard → R2 → bucket → Settings → CORS Policy) :
 
 ```json
-[
-  {
-    "AllowedOrigins": ["http://localhost:3000", "https://haiti-premiere.<votre-sous-domaine>.workers.dev"],
-    "AllowedMethods": ["PUT", "GET", "HEAD"],
-    "AllowedHeaders": ["Content-Type"],
-    "MaxAgeSeconds": 3600
-  }
-]
+{
+  "rules": [
+    {
+      "allowed": {
+        "origins": ["http://localhost:3000", "https://haiti-premiere.<votre-sous-domaine>.workers.dev"],
+        "methods": ["PUT", "GET", "HEAD"],
+        "headers": ["Content-Type"]
+      },
+      "exposeHeaders": ["ETag"],
+      "maxAgeSeconds": 3600
+    }
+  ]
+}
 ```
+
+Ou en ligne de commande : `wrangler r2 bucket cors set haiti-premiere-media --file cors.json` (puis `--remote` si besoin).
 
 ## Déploiement Cloudflare (Workers)
 
@@ -171,6 +179,35 @@ Avant le premier déploiement :
 
 > `NEXT_PUBLIC_*` doit être présent **au moment du build** (`.env.local`, variables d'environnement du shell
 > ou variables de build Cloudflare Workers Builds connecté au dépôt GitHub `jonet10/hp`).
+
+## Web TV : flux HLS et API gratuites
+
+La Web TV (`/tv`, administration `/admin/tv`) lit les flux **HLS (`.m3u8`)** via `hls.js`
+(Safari/iOS utilisent la lecture native). Un flux n'est diffusé publiquement que s'il est actif **et** en direct.
+
+Dans `/admin/tv`, le **catalogue de chaînes publiques** (`GET /api/tv/catalog?country=HT&category=sports`)
+interroge le projet communautaire [iptv-org](https://github.com/iptv-org/iptv) — gratuit, sans clé API — et
+préremplit le formulaire de création (pays : Haïti, France, États-Unis, Canada, République dominicaine).
+Chaque flux doit être testé puis confirmé comme autorisé avant création (règle absolue n°7).
+
+Autres API gratuites utiles (métadonnées uniquement, **aucune ne fournit de flux vidéo en direct légaux**) :
+
+| Besoin | API | Gratuit | Clé | Remarque |
+|--------|-----|---------|-----|----------|
+| Chaînes TV en direct | iptv-org (`/api/tv/catalog`) | Oui | Non | Flux communautaires, disponibilité variable, droits à vérifier |
+| Foot : scores, calendrier, équipes | [TheSportsDB](https://www.thesportsdb.com/api.php) | Oui (offre gratuite) | Clé gratuite | Pas de vidéo |
+| Foot : compétitions, classements | [Football-Data.org](https://www.football-data.org/) | Oui (10 req/min) | Token gratuit | Pas de vidéo |
+| Foot : statistiques détaillées | [API-Football](https://www.api-football.com/) | Oui (100 req/jour) | Clé gratuite | Pas de vidéo |
+| Films / séries : fiches, affiches, tendances | [TMDB](https://developer.themoviedb.org/) | Oui | Clé gratuite | Métadonnées + disponibilités légales (JustWatch) |
+| Films / séries : fiches simples | [OMDb](https://www.omdbapi.com/) | Oui (1 000 req/jour) | Clé gratuite | Métadonnées |
+| Où regarder légalement | [Watchmode](https://api.watchmode.com/) | Oui (offre limitée) | Clé gratuite | Disponibilités par pays |
+| Films libres de droits | [Internet Archive](https://archive.org/advancedsearch.php) | Oui | Non | Films du domaine public (lecture directe) |
+
+> **Important** : il n'existe pas d'API gratuite et légale pour diffuser en direct la Ligue 1, la Ligue des
+> champions ou des films/séries récents. Les listes « IPTV gratuites » qui les proposent sont presque toujours
+> non autorisées. Pour un flux sportif ou cinéma, utiliser vos propres droits (régie, contrat) ou des flux
+> libres de droits (FIFA+, chaînes publiques, Internet Archive). Les scores/calendriers (TheSportsDB,
+> Football-Data.org) peuvent alimenter la grille des programmes sans diffuser d'images.
 
 ## Documentation
 

@@ -223,6 +223,10 @@ export async function getTvStream() {
     `
     )
     .eq('is_active', true)
+    // Si plusieurs flux actifs existent, priorité au direct puis au plus récemment mis à jour
+    .order('is_live', { ascending: false })
+    .order('updated_at', { ascending: false })
+    .limit(1)
     .maybeSingle()
 
   if (error) {

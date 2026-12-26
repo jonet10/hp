@@ -1,5 +1,6 @@
 import { getTvStream } from '@/app/_lib/data/articles'
 import { createServerClient } from '@/app/_lib/supabase/server'
+import { HlsPlayer } from '@/app/components/hls-player'
 
 export const dynamic = 'force-dynamic'
 
@@ -43,9 +44,7 @@ export default async function TVPage() {
           <section className="rounded-2xl border border-neutral-200 bg-white overflow-hidden shadow-sm mb-8">
             <div className="aspect-video bg-neutral-900 flex items-center justify-center">
               {stream?.hls_url ? (
-                <video
-                  controls
-                  playsInline
+                <HlsPlayer
                   src={stream.hls_url}
                   poster={programs[0]?.cover_image_url ?? undefined}
                   className="w-full h-full object-contain bg-black"
