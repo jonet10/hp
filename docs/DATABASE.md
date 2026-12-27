@@ -4,7 +4,9 @@
 
 La base de données est hébergée sur **Supabase PostgreSQL**. Elle contient toutes les tables nécessaires au fonctionnement éditorial, à la gestion des utilisateurs, à la Web TV, aux vidéos, aux podcasts, aux commentaires, aux notifications, à la monétisation et à l'audit.
 
-Le schéma complet est défini dans : `backend/supabase/migrations/001_initial_schema.sql`
+Le schéma complet est défini dans : `backend/supabase/migrations/001_initial_schema.sql`,
+complété par les migrations numérotées (dont `006_web_tv_platform.sql` et
+`007_tv_programs_publication.sql` pour la plateforme Web TV/IPTV).
 
 ## Tables principales
 
@@ -35,8 +37,24 @@ Le schéma complet est défini dans : `backend/supabase/migrations/001_initial_s
 |-------|-------------|
 | `video_categories` | Catégories de vidéos |
 | `videos` | Vidéos à la demande (URL HLS/storage externe, pas de gros fichiers en base) |
-| `tv_streams` | Flux de la Web TV (hls_url abstrait, provider configurable) |
-| `tv_programs` | Programmation des émissions (direct, replay, archives) |
+| `tv_streams` | Chaînes/flux de la Web TV : hls_url, provider, statut (pending/online/offline/invalid/maintenance/disabled), pays, langues, catégories, chaîne officielle HP, verrou éditorial, suivi de vérification (last_checked_at, consecutive_failures) |
+| `tv_programs` | Programmation des émissions (direct, replay, archives), publication (`is_published`), liens EPG |
+| `tv_providers` | Fournisseurs de flux déclarés (jamais de fournisseur codé en dur) |
+| `tv_countries` | Référentiel pays (code ISO, langues par défaut) |
+| `tv_languages` | Référentiel langues |
+| `tv_categories` | Référentiel catégories de chaînes (FR/EN) |
+| `tv_rights` | Droits de diffusion par chaîne (1 ligne, UNIQUE stream_id) : pending/confirmed/public_domain/not_authorized/internal_only, justificatif, vérificateur |
+| `tv_epg_sources` | Sources XMLTV (guides électroniques) |
+| `tv_import_jobs` | Historique des jobs d'import/synchronisation iptv-org |
+| `tv_stream_checks` | Historique des vérifications de flux (monitoring) |
+| `tv_incidents` | Incidents ouverts/résolus par les échecs de monitoring répétés |
+| `tv_favorites` | Favoris chaînes par utilisateur (PK user_id+stream_id) |
+| `tv_watch_history` | Historique de visionnage par utilisateur |
+| `tv_settings` | Réglages de l'automatisation Web TV (intervalles, seuils, auto-ajout) |
+
+**Règle de publication (règle absolue n°7)** : une chaîne n'est publique que si
+`tv_stream_is_public(stream_id)` est vrai — `is_active`, statut `online`, flux HLS renseigné et
+droits validés (`confirmed`/`public_domain`) ou chaîne officielle Haïti Première.
 
 ### Podcasts
 | Table | Description |

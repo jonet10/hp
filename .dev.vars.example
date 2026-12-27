@@ -13,3 +13,7 @@ R2_BUCKET_NAME=haiti-premiere-media
 R2_PUBLIC_URL=
 SPORTSDB_API_KEY=123
 TMDB_API_KEY=
+# Web TV - automatisation (cron) : compte technique + secret API interne
+# TV_CRON_EMAIL=tv-automation@hp.ht
+# TV_CRON_PASSWORD=
+# TV_CRON_SECRET=

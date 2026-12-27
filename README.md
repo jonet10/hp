@@ -88,8 +88,14 @@ Renseigner dans `portal/.env.local` :
 | `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | Clé API R2 (jeton S3) — **serveur uniquement** |
 | `R2_BUCKET_NAME` | Nom du bucket (ex. `haiti-premiere-media`) |
 | `R2_PUBLIC_URL` | URL publique du bucket (`https://pub-xxxx.r2.dev` ou domaine personnalisé) |
+| `TV_CRON_EMAIL` / `TV_CRON_PASSWORD` | Compte technique Supabase (rôle ADMIN) pour l'automatisation Web TV — **serveur uniquement** |
+| `TV_CRON_SECRET` | Secret partagé de l'API cron interne `/api/internal/tv/cron` — **serveur uniquement** |
+| `SPORTSDB_API_KEY` | Clé TheSportsDB (football) — `123` (test publique) par défaut |
+| `TMDB_API_KEY` | Clé TMDB (films & séries) — section masquée si absente |
 
 > Ne jamais committer `.env.local` ni aucune clé `service_role` / `R2_SECRET_ACCESS_KEY`.
+> La clé `service_role` n'est pas utilisée par le portail : l'automatisation Web TV passe par le
+> compte technique dédié (`TV_CRON_EMAIL` / `TV_CRON_PASSWORD`, rôle ADMIN, soumis à la RLS).
 
 ### 3. Portail web + admin (Next.js)
 
@@ -174,16 +180,75 @@ Avant le premier déploiement :
      wrangler secret put R2_SECRET_ACCESS_KEY
      wrangler secret put R2_BUCKET_NAME
      wrangler secret put R2_PUBLIC_URL
+     wrangler secret put TV_CRON_SECRET      # oblig. pour le cron Web TV (≥ 16 caractères)
+     wrangler secret put TV_CRON_EMAIL       # compte technique tv-automation@hp.ht
+     wrangler secret put TV_CRON_PASSWORD    # mot de passe du compte technique
      ```
 3. Dans `wrangler.jsonc`, le Worker s'appelle `haiti-premiere` ; adapter `name` / la route personnalisée si besoin.
+
+### Cron Web TV (monitoring des flux + synchronisation iptv-org)
+
+L'automatisation Web TV (monitoring des flux, synchronisation iptv-org, relances EPG) est déclenchée
+par un **Cron Trigger Cloudflare** toutes les 30 minutes. Le point d'entrée du Worker est
+`portal/worker-cron.mjs` : il enveloppe le worker OpenNext (qui ne gère que `fetch`) et ajoute un
+handler `scheduled` qui appelle `POST /api/internal/tv/cron?job=auto` avec l'en-tête `x-tv-cron-secret`.
+
+Mise en place :
+
+```bash
+# 1) Créer le compte technique dans Supabase (Authentication → Add user) :
+#    tv-automation@hp.ht — rôle ADMIN, profil « Automatisation Web TV ».
+#    Générer TV_CRON_SECRET (ex. openssl rand -hex 32) et le mettre dans portal/.env.local.
+
+# 2) Build puis déploiement avec le wrapper cron (contournement Windows : le déploiement
+#    direct `opennextjs-cloudflare deploy` échoue sur ERR_UNSUPPORTED_ESM_URL_SCHEME) :
+cd portal
+npm run cf:build
+# copier .open-next/* vers un dossier de déploiement, y placer worker-cron.mjs renommé cron-worker.js,
+# avec un wrangler.json : "main": "cron-worker.js", "triggers": { "crons": ["*/30 * * * *"] },
+# binding assets conservé, puis :
+wrangler deploy
+wrangler secret put TV_CRON_SECRET
+```
+
+L'API interne est protégée par `TV_CRON_SECRET` (comparaison à temps constant) et respecte la RLS
+via le compte technique : elle ne peut ni publier sans droits validés ni contourner les verrous
+éditoriaux. Le déclenchement manuel équivalent : `POST /api/internal/tv/cron?job=auto|monitor|sync&force=1`.
 
 > `NEXT_PUBLIC_*` doit être présent **au moment du build** (`.env.local`, variables d'environnement du shell
 > ou variables de build Cloudflare Workers Builds connecté au dépôt GitHub `jonet10/hp`).
 
-## Web TV : flux HLS et API gratuites
+## Web TV : plateforme IPTV professionnelle
 
-La Web TV (`/tv`, administration `/admin/tv`) lit les flux **HLS (`.m3u8`)** via `hls.js`
-(Safari/iOS utilisent la lecture native). Un flux n'est diffusé publiquement que s'il est actif **et** en direct.
+Le module Web TV (`/tv`, administration `/admin/tv`) est une plateforme IPTV complète :
+lecture **HLS (`.m3u8`)** via `hls.js` (Safari/iOS en natif), catalogue public filtrable
+(pays / langues / catégories, favoris, historique), fiches chaînes, directs officiels et guide
+des programmes (EPG) en heure d'Haïti (UTC-5).
+
+### Administration (`/admin/tv`)
+
+| Onglet | Rôle |
+|---|---|
+| Tableau de bord | État des chaînes, flux en échec, derniers jobs, raccourcis |
+| Chaînes | CRUD complet, vérification de flux, publication/dépublication, verrou éditorial |
+| Import | Import/synchronisation iptv-org avec aperçu, sélection à la coche, filtrage, jobs |
+| Programmes (EPG) | Programmes manuels + sources XMLTV (import, relance, suppression) |
+| Directs | Antennes officielles HP, grille à venir, bascule en direct |
+| Droits | Validation des droits de diffusion par chaîne (règle absolue n°7) |
+| Monitoring | Vérification manuelle/automatique des flux, incidents, historique |
+| Historique | Jobs d'import/synchronisation et résultats |
+| Référentiels | Pays, langues, catégories (admin) |
+| Providers | Fournisseurs de flux déclarés (jamais de fournisseur codé en dur) |
+| Réglages | Intervalle de sync, auto-ajout, seuils de monitoring (admin) |
+
+### Règles de diffusion (règle absolue n°7)
+
+Une chaîne n'est visible publiquement que si : `is_active = true`, `status = 'online'`, un flux HLS
+est renseigné **et** ses droits sont validés (`confirmed` / `public_domain`) — ou s'il s'agit d'une
+chaîne officielle Haïti Première. L'import iptv-org crée les chaînes en `pending` / invisibles ;
+la synchronisation n'écrase jamais les personnalisations éditoriales (`editorial_locked`) ni ne
+supprime les chaînes manuelles. Un HTTP 200 ne suffit jamais à considérer un flux comme fonctionnel :
+le monitoring vérifie réellement le contenu HLS (manifeste + segments).
 
 Dans `/admin/tv`, le **catalogue de chaînes publiques** (`GET /api/tv/catalog?country=HT&category=sports`)
 interroge le projet communautaire [iptv-org](https://github.com/iptv-org/iptv) — gratuit, sans clé API — et
